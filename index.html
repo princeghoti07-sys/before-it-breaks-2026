@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Before It Breaks — Change Impact & Blast-Radius Simulator (PS-04)</title>
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-2: #1f2937;
+      --border: #374151;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --accent: #3b82f6;
+      --high: #ef4444;
+      --degraded: #f59e0b;
+      --uncertain: #38bdf8;
+      --root: #a855f7;
+      --ok: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; }
+
+    /* AUTH GATE OVERLAY */
+    #authGate {
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(circle at top, #172554 0%, #0b1120 65%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      padding: 20px;
+    }
+    .auth-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 28px;
+      width: 100%;
+      max-width: 420px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+    }
+    .auth-card h1 { font-size: 1.35rem; margin-bottom: 6px; color: #fff; }
+    .auth-card p.sub { font-size: 0.82rem; color: var(--muted); margin-bottom: 18px; }
+    .auth-tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .auth-tab {
+      flex: 1;
+      padding: 8px;
+      text-align: center;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    .auth-tab.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .auth-error {
+      background: rgba(239,68,68,0.15);
+      border: 1px solid var(--high);
+      color: #fecaca;
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      margin-bottom: 12px;
+      display: none;
+    }
+    .divider {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.75rem;
+      margin: 14px 0;
+      position: relative;
+    }
+    .divider::before, .divider::after {
+      content: "";
+      position: absolute;
+      top: 50%;
+      width: 38%;
+      height: 1px;
+      background: var(--border);
+    }
+    .divider::before { left: 0; }
+    .divider::after { right: 0; }
+
+    #appShell { display: none; flex-direction: column; min-height: 100vh; }
+
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .brand h1 { font-size: 1.2rem; font-weight: 700; color: #fff; }
+    .brand p { font-size: 0.78rem; color: var(--muted); }
+    .upload-bar { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .user-chip {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      color: #e5e7eb;
+    }
+    .btn {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 8px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.84rem;
+      transition: opacity 0.15s;
+    }
+    .btn:hover { opacity: 0.9; }
+    .btn-secondary { background: var(--panel-2); border: 1px solid var(--border); color: #fff; }
+    .btn-danger { background: rgba(239,68,68,0.2); border: 1px solid var(--high); color: #fca5a5; }
+    .btn-success { background: var(--ok); color: #052e16; }
+    input[type="file"] { display: none; }
+
+    .disclaimer {
+      background: #1e293b;
+      border-bottom: 1px solid var(--border);
+      padding: 8px 24px;
+      font-size: 0.78rem;
+      color: #cbd5e1;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      padding: 12px 24px 0;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      flex-wrap: wrap;
+    }
+    .tab {
+      padding: 10px 16px;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.88rem;
+    }
+    .tab.active { color: #fff; border-bottom-color: var(--accent); }
+
+    main { flex: 1; padding: 20px 24px; max-width: 1500px; width: 100%; margin: 0 auto; }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    .grid-2 { display: grid; grid-template-columns: 360px 1fr; gap: 18px; }
+    @media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    .card h2 { font-size: 1rem; margin-bottom: 12px; color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+    label { display: block; font-size: 0.8rem; color: var(--muted); margin: 10px 0 4px; }
+    select, input[type="text"], input[type="email"], input[type="password"] {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 9px 10px;
+      border-radius: 6px;
+      font-size: 0.88rem;
+    }
+
+    .stats-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+    .stat {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      text-align: center;
+    }
+    .stat .val { font-size: 1.4rem; font-weight: 700; }
+    .stat .lbl { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+    .badge-Root { background: rgba(168,85,247,0.2); color: #d8b4fe; border: 1px solid var(--root); }
+    .badge-High { background: rgba(239,68,68,0.2); color: #fca5a5; border: 1px solid var(--high); }
+    .badge-Degraded { background: rgba(245,158,11,0.2); color: #fcd34d; border: 1px solid var(--degraded); }
+    .badge-Uncertain { background: rgba(56,189,248,0.2); color: #7dd3fc; border: 1px solid var(--uncertain); }
+    .badge-Cycle { background: rgba(239,68,68,0.25); color: #fecaca; border: 1px solid var(--high); }
+
+    #cy {
+      width: 100%;
+      height: 460px;
+      background: #070b14;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; background: var(--panel-2); position: sticky; top: 0; }
+    .table-wrap { max-height: 360px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+
+    .cycle-box {
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid var(--high);
+      color: #fecaca;
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 0.82rem;
+      margin-bottom: 12px;
+      display: none;
+    }
+
+    .mitigation-item {
+      background: var(--panel-2);
+      border-left: 3px solid var(--accent);
+      padding: 8px 12px;
+      border-radius: 4px;
+      margin-bottom: 8px;
+      font-size: 0.82rem;
+    }
+
+    .status-pill { font-size: 0.78rem; color: var(--ok); font-weight: 600; }
+  </style>
+</head>
+<body>
+
+<!-- AUTHENTICATION GATE -->
+<div id="authGate">
+  <div class="auth-card">
+    <h1>🔒 Before It Breaks (PS-04)</h1>
+    <p class="sub">Authorized Engineering & Jury Access Only • SHA-256 Secured</p>
+
+    <div class="auth-tabs">
+      <div id="authTabSignIn" class="auth-tab active" onclick="setAuthMode('signin')">Sign In</div>
+      <div id="authTabSignUp" class="auth-tab" onclick="setAuthMode('signup')">Create Account</div>
+    </div>
+
+    <div id="authError" class="auth-error"></div>
+
+    <div id="nameGroup" style="display:none;">
+      <label for="authName">Full Name</label>
+      <input type="text" id="authName" placeholder="e.g., Prince Labana" />
+    </div>
+
+    <label for="authEmail">Work / College Email</label>
+    <input type="email" id="authEmail" placeholder="engineer@enterprise.com" />
+
+    <label for="authPass">Password</label>
+    <input type="password" id="authPass" placeholder="Minimum 6 characters" />
+
+    <div id="confirmGroup" style="display:none;">
+      <label for="authConfirm">Confirm Password</label>
+      <input type="password" id="authConfirm" placeholder="Re-enter password" />
+      <label for="authRole">Access Role</label>
+      <select id="authRole">
+        <option value="SRE / Engineer">SRE / Engineer</option>
+        <option value="Jury Evaluator">Jury Evaluator</option>
+        <option value="Engineering Manager">Engineering Manager</option>
+      </select>
+    </div>
+
+    <button class="btn" style="width:100%; margin-top:16px;" id="authSubmitBtn" onclick="handleAuthSubmit()">Sign In to Workspace</button>
+
+    <div class="divider">OR QUICK ACCESS</div>
+
+    <button class="btn btn-secondary" style="width:100%;" onclick="quickJuryLogin()">⚡ 1-Click Jury / Demo Access</button>
+  </div>
+</div>
+
+<!-- MAIN APPLICATION SHELL -->
+<div id="appShell">
+  <header>
+    <div class="brand">
+      <h1>⚡ Before It Breaks — PS-04 Blast-Radius Engine</h1>
+      <p>Deterministic R1–R6 Graph Traversal • Cycle-Safe • Telemetry Evidence & Audit Trail</p>
+    </div>
+    <div class="upload-bar">
+      <span id="dataStatus" class="status-pill">No workbook loaded</span>
+      <label class="btn" for="workbookInput">📂 Upload PS04 Excel (.xlsx)</label>
+      <input type="file" id="workbookInput" accept=".xlsx,.xls" />
+      <span id="userChip" class="user-chip">👤 User</span>
+      <button class="btn btn-danger" onclick="logout()">Logout</button>
+    </div>
+  </header>
+
+  <div class="disclaimer">
+    <span><strong>Rule R6 Notice:</strong> Outputs represent <em>simulated risk exposure</em> based on topology & telemetry rules, not real production outage predictions.</span>
+    <span id="datasetSummary">Components: 0 | Dependencies: 0 | Telemetry: 0 | Changes: 0</span>
+  </div>
+
+  <div class="tabs">
+    <div class="tab active" onclick="switchTab('sim')">1. Live Blast-Radius Simulator</div>
+    <div class="tab" onclick="switchTab('jury')">2. Jury Batch Evaluation (Unseen Test)</div>
+    <div class="tab" onclick="switchTab('telemetry')">3. Telemetry & Shadow Dependencies</div>
+    <div class="tab" onclick="switchTab('audit')">4. Security Audit Log</div>
+  </div>
+
+  <main>
+    <!-- TAB 1: SIMULATOR -->
+    <div id="tab-sim" class="tab-content active">
+      <div class="grid-2">
+        <div>
+          <div class="card">
+            <h2>Select Practice Change</h2>
+            <label for="changeSelect">Loaded Changes (from Excel)</label>
+            <select id="changeSelect" onchange="onSelectPracticeChange()">
+              <option value="">-- Upload Excel first --</option>
+            </select>
+          </div>
+
+          <div class="card">
+            <h2>Or Custom "What-If" Change</h2>
+            <label for="customComp">Root Component</label>
+            <select id="customComp"></select>
+            <label for="customType">Change Type</label>
+            <select id="customType">
+              <option value="Unavailable">Unavailable (All 1st-hop contracts)</option>
+              <option value="API incompatible">API incompatible (API only)</option>
+              <option value="Schema incompatible">Schema incompatible (Data only)</option>
+              <option value="Event incompatible">Event incompatible (Event only)</option>
+              <option value="Auth incompatible">Auth incompatible (Auth only)</option>
+            </select>
+            <div style="margin-top: 12px; display: flex; align-items: center; gap: 8px;">
+              <input type="checkbox" id="includeShadow" checked onchange="runCurrentSimulation()" />
+              <label for="includeShadow" style="margin:0; cursor:pointer;">Include Telemetry Shadow Links (Uncertain)</label>
+            </div>
+            <button class="btn" style="width:100%; margin-top:12px;" onclick="runCustomSimulation()">🚀 Simulate Blast Radius</button>
+          </div>
+
+          <div class="card">
+            <h2>Engineering Mitigations</h2>
+            <div id="mitigationsBox" style="color:var(--muted); font-size:0.82rem;">Run a simulation to view evidence-based mitigations.</div>
+          </div>
+        </div>
+
+        <div>
+          <div class="stats-row">
+            <div class="stat"><div class="val" id="statTotal">0</div><div class="lbl">Affected Downstream</div></div>
+            <div class="stat"><div class="val" style="color:var(--high)" id="statHigh">0</div><div class="lbl">High Risk</div></div>
+            <div class="stat"><div class="val" style="color:var(--degraded)" id="statDegraded">0</div><div class="lbl">Degraded Risk</div></div>
+            <div class="stat"><div class="val" style="color:var(--uncertain)" id="statUncertain">0</div><div class="lbl">Uncertain Risk</div></div>
+          </div>
+
+          <div id="cycleAlert" class="cycle-box"></div>
+
+          <div class="card">
+            <h2>
+              <span>Interactive Blast-Radius Graph</span>
+              <span style="font-size:0.75rem; color:var(--muted);">🟣 Root | 🔴 High | 🟠 Degraded | 🔵 Uncertain</span>
+            </h2>
+            <div id="cy"></div>
+          </div>
+
+          <div class="card">
+            <h2>Affected Components & Strongest Paths</h2>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Component</th>
+                    <th>Name / Domain</th>
+                    <th>Criticality</th>
+                    <th>Risk</th>
+                    <th>Hops</th>
+                    <th>Strongest Path (Provider → Consumer)</th>
+                    <th>Telemetry Evidence</th>
+                  </tr>
+                </thead>
+                <tbody id="affectedTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: JURY EVALUATION -->
+    <div id="tab-jury" class="tab-content">
+      <div class="card">
+        <h2>
+          <span>Jury Unseen Changes — Batch Evaluator</span>
+          <div style="display:flex; gap:10px;">
+            <label class="btn btn-secondary" for="juryFileInput">📥 Upload Unseen Changes (.xlsx/.csv)</label>
+            <input type="file" id="juryFileInput" accept=".xlsx,.xls,.csv" />
+            <button class="btn btn-success" onclick="exportJuryCSV()">⬇️ Export Benchmark CSV</button>
+          </div>
+        </h2>
+        <p style="font-size:0.82rem; color:var(--muted); margin-bottom:12px;">
+          Evaluates all loaded changes (or uploaded Jury unseen changes) using exact R1–R5 rules. Outputs deterministic <strong>(change_id, component_id, risk)</strong> pairs and cycle termination status.
+        </p>
+        <div class="table-wrap" style="max-height: 520px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Change ID</th>
+                <th>Root</th>
+                <th>Change Type</th>
+                <th>Affected Count</th>
+                <th>High / Deg / Unc</th>
+                <th>Cycles Terminated</th>
+                <th>Component:Risk Pairs</th>
+              </tr>
+            </thead>
+            <tbody id="juryTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: TELEMETRY -->
+    <div id="tab-telemetry" class="tab-content">
+      <div class="card">
+        <h2>Shadow Dependencies (Observed in Telemetry, Missing in Dependencies)</h2>
+        <div id="shadowSummary" style="font-size:0.85rem; color:var(--muted); margin-bottom:10px;">Upload workbook to scan telemetry.</div>
+        <div class="table-wrap" style="max-height: 220px;">
+          <table>
+            <thead>
+              <tr><th>Consumer</th><th>Provider</th><th>Total Calls</th><th>Avg Latency (ms)</th><th>Error/Timeout Rate</th></tr>
+            </thead>
+            <tbody id="shadowTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Top Risky Telemetry Links (High Timeout / Retry Rate)</h2>
+        <div class="table-wrap" style="max-height: 320px;">
+          <table>
+            <thead>
+              <tr><th>Provider → Consumer</th><th>Total Calls</th><th>Observations</th><th>Avg Latency (ms)</th><th>Non-OK Rate</th></tr>
+            </thead>
+            <tbody id="telemetryTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 4: SECURITY AUDIT LOG -->
+    <div id="tab-audit" class="tab-content">
+      <div class="card">
+        <h2>
+          <span>Governance & Simulation Audit Log</span>
+          <button class="btn btn-secondary" onclick="clearAuditLog()">Clear Log</button>
+        </h2>
+        <p style="font-size:0.82rem; color:var(--muted); margin-bottom:12px;">
+          Tracks every authenticated user action, workbook upload, and blast-radius simulation for enterprise accountability.
+        </p>
+        <div class="table-wrap" style="max-height: 460px;">
+          <table>
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>User (Role)</th>
+                <th>Action</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody id="auditTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+  // ================= AUTHENTICATION (SHA-256 + LOCAL FALLBACK) =================
+  let authMode = 'signin';
+  let currentUser = null;
+  let auditLogs = [];
+
+  async function sha256(str) {
+    if (window.crypto && window.crypto.subtle) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return 'local-' + (h >>> 0).toString(16);
+  }
+
+  function setAuthMode(mode) {
+    authMode = mode;
+    document.getElementById('authTabSignIn').classList.toggle('active', mode === 'signin');
+    document.getElementById('authTabSignUp').classList.toggle('active', mode === 'signup');
+    document.getElementById('nameGroup').style.display = mode === 'signup' ? 'block' : 'none';
+    document.getElementById('confirmGroup').style.display = mode === 'signup' ? 'block' : 'none';
+    document.getElementById('authSubmitBtn').textContent = mode === 'signup' ? 'Create Account & Enter' : 'Sign In to Workspace';
+    showAuthError('');
+  }
+
+  function showAuthError(msg) {
+    const box = document.getElementById('authError');
+    if (!msg) { box.style.display = 'none'; return; }
+    box.textContent = msg;
+    box.style.display = 'block';
+  }
+
+  async function handleAuthSubmit() {
+    const email = document.getElementById('authEmail').value.trim().toLowerCase();
+    const pass = document.getElementById('authPass').value;
+    if (!email || !email.includes('@')) return showAuthError('Please enter a valid email address.');
+    if (pass.length < 6) return showAuthError('Password must be at least 6 characters.');
+
+    const users = JSON.parse(localStorage.getItem('ps04_users') || '{}');
+    const hash = await sha256(pass);
+
+    if (authMode === 'signup') {
+      const name = document.getElementById('authName').value.trim();
+      const confirm = document.getElementById('authConfirm').value;
+      const role = document.getElementById('authRole').value;
+      if (!name) return showAuthError('Please enter your full name.');
+      if (pass !== confirm) return showAuthError('Passwords do not match.');
+      if (users[email]) return showAuthError('Account already exists. Please sign in.');
+
+      users[email] = { name, email, role, hash };
+      localStorage.setItem('ps04_users', JSON.stringify(users));
+      completeLogin(users[email]);
+    } else {
+      if (!users[email] || users[email].hash !== hash) {
+        return showAuthError('Invalid email or password. Use "Create Account" or "1-Click Jury Access".');
+      }
+      completeLogin(users[email]);
+    }
+  }
+
+  function quickJuryLogin() {
+    completeLogin({ name: 'Jury Evaluator', email: 'jury@innovedam.2026', role: 'Jury Evaluator' });
+  }
+
+  function completeLogin(user) {
+    currentUser = user;
+    sessionStorage.setItem('ps04_session', JSON.stringify(user));
+    document.getElementById('authGate').style.display = 'none';
+    document.getElementById('appShell').style.display = 'flex';
+    document.getElementById('userChip').textContent = `👤 ${user.name} (${user.role})`;
+    logAudit('LOGIN', `Authenticated session started for ${user.email}`);
+  }
+
+  function logout() {
+    logAudit('LOGOUT', `Session ended for ${currentUser?.email || 'user'}`);
+    currentUser = null;
+    sessionStorage.removeItem('ps04_session');
+    document.getElementById('appShell').style.display = 'none';
+    document.getElementById('authGate').style.display = 'flex';
+  }
+
+  function logAudit(action, details) {
+    const entry = {
+      time: new Date().toLocaleTimeString(),
+      user: currentUser ? `${currentUser.name} (${currentUser.role})` : 'System',
+      action,
+      details
+    };
+    auditLogs.unshift(entry);
+    renderAuditTable();
+  }
+
+  function clearAuditLog() {
+    auditLogs = [];
+    renderAuditTable();
+  }
+
+  function renderAuditTable() {
+    const tbody = document.getElementById('auditTableBody');
+    if (!tbody) return;
+    tbody.innerHTML = auditLogs.length === 0
+      ? '<tr><td colspan="4" style="text-align:center; color:var(--muted);">No audit events recorded yet.</td></tr>'
+      : auditLogs.map(l => `<tr><td>${l.time}</td><td>${l.user}</td><td><strong>${l.action}</strong></td><td>${l.details}</td></tr>`).join('');
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    const saved = sessionStorage.getItem('ps04_session');
+    if (saved) completeLogin(JSON.parse(saved));
+  });
+
+  // ================= CORE ENGINE (R1 - R6) =================
+  let componentsMap = {};
+  let dependencies = [];
+  let telemetryStats = {};
+  let shadowEdges = [];
+  let changesList = [];
+  let juryBatchResults = [];
+  let cyInstance = null;
+
+  const RISK_RANK = { 'Uncertain': 1, 'Degraded': 2, 'High': 3 };
+  const RANK_TO_RISK = { 1: 'Uncertain', 2: 'Degraded', 3: 'High' };
+
+  function switchTab(name) {
+    const map = ['sim', 'jury', 'telemetry', 'audit'];
+    document.querySelectorAll('.tab').forEach((t, i) => t.classList.toggle('active', map[i] === name));
+    document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+    document.getElementById('tab-' + name).classList.add('active');
+    if (name === 'sim' && cyInstance) setTimeout(() => cyInstance.resize(), 50);
+  }
+
+  function matchesFirstHop(changeType, contractType) {
+    const ct = String(changeType || '').trim().toLowerCase();
+    const edgeCt = String(contractType || '').trim().toUpperCase();
+    if (ct.includes('unavailable')) return true;
+    if (ct.includes('api') && edgeCt === 'API') return true;
+    if ((ct.includes('data') || ct.includes('schema')) && edgeCt === 'DATA') return true;
+    if (ct.includes('event') && edgeCt === 'EVENT') return true;
+    if (ct.includes('auth') && edgeCt === 'AUTH') return true;
+    return false;
+  }
+
+  function getEdgeRisk(strength, evidence) {
+    const s = String(strength || '').trim();
+    const e = String(evidence || '').trim();
+    if (s === 'Unknown' || e === 'Inferred') return 'Uncertain';
+    if (s === 'Hard' && (e === 'Confirmed' || e === 'Observed')) return 'High';
+    if (s === 'Soft' && (e === 'Confirmed' || e === 'Observed')) return 'Degraded';
+    return 'Uncertain';
+  }
+
+  function simulateChange(rootId, changeType, useShadow = true) {
+    const adj = {};
+    const allEdges = useShadow ? dependencies.concat(shadowEdges) : dependencies;
+    for (const edge of allEdges) {
+      if (!adj[edge.provider_id]) adj[edge.provider_id] = [];
+      adj[edge.provider_id].push(edge);
+    }
+
+    const bestRisk = { [rootId]: 3 };
+    const bestHop = { [rootId]: 0 };
+    const bestPath = { [rootId]: [rootId] };
+    const usedEdges = {};
+    const cyclesFound = [];
+    const seenCycles = new Set();
+
+    function dfs(curr, hop, currRank, path) {
+      const neighbors = adj[curr] || [];
+      for (const edge of neighbors) {
+        const nxt = edge.consumer_id;
+        if (hop === 0 && !matchesFirstHop(changeType, edge.contract_type)) continue;
+        if (path.includes(nxt)) {
+          const cycStr = [...path, nxt].join(' → ');
+          if (!seenCycles.has(cycStr)) {
+            seenCycles.add(cycStr);
+            cyclesFound.push(cycStr);
+          }
+          continue;
+        }
+        const eRiskRank = RISK_RANK[getEdgeRisk(edge.strength, edge.evidence)];
+        const newRank = Math.min(currRank, eRiskRank);
+        const newHop = hop + 1;
+
+        if (bestRisk[nxt] === undefined || newRank > bestRisk[nxt] || (newRank === bestRisk[nxt] && newHop < bestHop[nxt])) {
+          bestRisk[nxt] = newRank;
+          bestHop[nxt] = newHop;
+          bestPath[nxt] = [...path, nxt];
+          usedEdges[nxt] = edge;
+          dfs(nxt, newHop, newRank, [...path, nxt]);
+        }
+      }
+    }
+
+    dfs(rootId, 0, 3, [rootId]);
+
+    const affected = [];
+    for (const cid of Object.keys(bestRisk)) {
+      if (cid === rootId) continue;
+      affected.push({
+        component_id: cid,
+        risk: RANK_TO_RISK[bestRisk[cid]],
+        hop: bestHop[cid],
+        path: bestPath[cid],
+        edge: usedEdges[cid]
+      });
+    }
+    affected.sort((a, b) => RISK_RANK[b.risk] - RISK_RANK[a.risk] || a.hop - b.hop || a.component_id.localeCompare(b.component_id));
+    return { rootId, changeType, affected, cyclesFound, bestRisk, bestPath };
+  }
+
+  document.getElementById('workbookInput').addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(evt) {
+      try {
+        const wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array' });
+        const compRows = XLSX.utils.sheet_to_json(wb.Sheets['Components'] || {});
+        const depRows = XLSX.utils.sheet_to_json(wb.Sheets['Dependencies'] || {});
+        const telRows = XLSX.utils.sheet_to_json(wb.Sheets['Telemetry'] || {});
+        const chgRows = XLSX.utils.sheet_to_json(wb.Sheets['Changes'] || {});
+
+        componentsMap = {};
+        compRows.forEach(r => { componentsMap[r.component_id] = r; });
+
+        dependencies = depRows.map(r => ({
+          edge_id: r.edge_id,
+          consumer_id: r.consumer_id,
+          provider_id: r.provider_id,
+          contract_type: r.contract_type,
+          strength: r.strength,
+          evidence: r.evidence,
+          isShadow: false
+        }));
+
+        telemetryStats = {};
+        const depPairSet = new Set(dependencies.map(d => `${d.provider_id}->${d.consumer_id}`));
+        telRows.forEach(t => {
+          const key = `${t.provider_id}->${t.consumer_id}`;
+          if (!telemetryStats[key]) {
+            telemetryStats[key] = { provider_id: t.provider_id, consumer_id: t.consumer_id, calls: 0, obs: 0, latencySum: 0, nonOk: 0 };
+          }
+          telemetryStats[key].calls += Number(t.calls || 0);
+          telemetryStats[key].obs += 1;
+          telemetryStats[key].latencySum += Number(t.latency_ms || 0);
+          if (String(t.status || '').toUpperCase() !== 'OK') telemetryStats[key].nonOk += 1;
+        });
+
+        shadowEdges = [];
+        Object.entries(telemetryStats).forEach(([key, st]) => {
+          if (!depPairSet.has(key)) {
+            shadowEdges.push({
+              edge_id: 'SHADOW-' + key,
+              consumer_id: st.consumer_id,
+              provider_id: st.provider_id,
+              contract_type: 'API',
+              strength: 'Unknown',
+              evidence: 'Inferred',
+              isShadow: true
+            });
+          }
+        });
+
+        changesList = chgRows;
+        document.getElementById('dataStatus').textContent = `✅ Loaded: ${file.name}`;
+        document.getElementById('datasetSummary').textContent =
+          `Components: ${compRows.length} | Dependencies: ${depRows.length} | Telemetry: ${telRows.length} | Changes: ${chgRows.length}`;
+
+        logAudit('WORKBOOK_UPLOAD', `Loaded ${file.name} (${compRows.length} components, ${depRows.length} deps, ${chgRows.length} changes)`);
+
+        populateDropdowns();
+        renderTelemetryTab();
+        runJuryBatch(changesList);
+
+        const chSelect = document.getElementById('changeSelect');
+        const preferred = changesList.findIndex(c => c.change_id === 'CH013');
+        chSelect.selectedIndex = preferred >= 0 ? preferred : 0;
+        onSelectPracticeChange();
+      } catch (err) {
+        alert('Error reading Excel file: ' + err.message);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  });
+
+  document.getElementById('juryFileInput').addEventListener('change', function(e) {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(evt) {
+      try {
+        const wb = XLSX.read(new Uint8Array(evt.target.result), { type: 'array' });
+        const sheetName = wb.Sheets['Changes'] ? 'Changes' : wb.SheetNames[0];
+        const unseenRows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName]);
+        runJuryBatch(unseenRows);
+        logAudit('JURY_BATCH_TEST', `Evaluated ${unseenRows.length} unseen changes from ${file.name}`);
+        alert(`✅ Evaluated ${unseenRows.length} unseen changes from ${file.name}!`);
+      } catch (err) {
+        alert('Error reading Jury file: ' + err.message);
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  });
+
+  function populateDropdowns() {
+    const chSelect = document.getElementById('changeSelect');
+    chSelect.innerHTML = '';
+    changesList.forEach((c, idx) => {
+      const opt = document.createElement('option');
+      opt.value = idx;
+      opt.textContent = `${c.change_id} | ${c.component_id} (${c.change_type}) [${c.urgency || ''}]`;
+      chSelect.appendChild(opt);
+    });
+
+    const compSelect = document.getElementById('customComp');
+    compSelect.innerHTML = '';
+    Object.values(componentsMap).forEach(c => {
+      const opt = document.createElement('option');
+      opt.value = c.component_id;
+      opt.textContent = `${c.component_id} — ${c.name} (${c.domain})`;
+      compSelect.appendChild(opt);
+    });
+  }
+
+  function onSelectPracticeChange() {
+    const idx = document.getElementById('changeSelect').value;
+    if (idx === '' || !changesList[idx]) return;
+    const c = changesList[idx];
+    document.getElementById('customComp').value = c.component_id;
+    document.getElementById('customType').value = c.change_type;
+    runCurrentSimulation();
+  }
+
+  function runCustomSimulation() { runCurrentSimulation(); }
+
+  function runCurrentSimulation() {
+    const rootId = document.getElementById('customComp').value;
+    const changeType = document.getElementById('customType').value;
+    const useShadow = document.getElementById('includeShadow').checked;
+    if (!rootId) return;
+
+    const res = simulateChange(rootId, changeType, useShadow);
+    logAudit('SIMULATION', `Root ${rootId} (${changeType}) → ${res.affected.length} affected, ${res.cyclesFound.length} cycles terminated`);
+    renderSimulationResult(res);
+  }
+
+  function renderSimulationResult(res) {
+    const highCount = res.affected.filter(a => a.risk === 'High').length;
+    const degCount = res.affected.filter(a => a.risk === 'Degraded').length;
+    const uncCount = res.affected.filter(a => a.risk === 'Uncertain').length;
+
+    document.getElementById('statTotal').textContent = res.affected.length;
+    document.getElementById('statHigh').textContent = highCount;
+    document.getElementById('statDegraded').textContent = degCount;
+    document.getElementById('statUncertain').textContent = uncCount;
+
+    const cycleAlert = document.getElementById('cycleAlert');
+    if (res.cyclesFound.length > 0) {
+      cycleAlert.style.display = 'block';
+      cycleAlert.innerHTML = `<strong>⚠️ Graph Cycle Safely Terminated (${res.cyclesFound.length}):</strong> ` +
+        res.cyclesFound.map(c => `<span class="badge badge-Cycle">${c}</span>`).join(' ');
+    } else {
+      cycleAlert.style.display = 'none';
+    }
+
+    const tbody = document.getElementById('affectedTableBody');
+    tbody.innerHTML = '';
+    if (res.affected.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; color:var(--muted);">No downstream components exposed for this change.</td></tr>`;
+    } else {
+      res.affected.forEach(a => {
+        const comp = componentsMap[a.component_id] || {};
+        const prev = a.path[a.path.length - 2];
+        const tel = telemetryStats[`${prev}->${a.component_id}`];
+        const telText = tel
+          ? `${tel.calls} calls | ${Math.round(tel.latencySum / tel.obs)}ms | ${Math.round((tel.nonOk / tel.obs) * 100)}% err`
+          : 'No telemetry';
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td><strong>${a.component_id}</strong></td>
+          <td>${comp.name || '-'} <br><span style="color:var(--muted); font-size:0.75rem;">${comp.domain || ''} • ${comp.owner || ''}</span></td>
+          <td>${comp.criticality || '-'}</td>
+          <td><span class="badge badge-${a.risk}">${a.risk}</span></td>
+          <td>${a.hop}</td>
+          <td style="font-family:monospace; font-size:0.78rem;">${a.path.join(' → ')}</td>
+          <td style="font-size:0.76rem; color:var(--muted);">${telText}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+    }
+
+    const mitBox = document.getElementById('mitigationsBox');
+    const mits = [];
+    if (highCount > 0) mits.push(`<strong>High Risk (${highCount}):</strong> Mandatory Canary Rollout (5% → 25% → 100%) and automated contract tests before deployment.`);
+    if (degCount > 0) mits.push(`<strong>Degraded Risk (${degCount}):</strong> Enable circuit breakers, fallback caches, and notify owning teams.`);
+    if (uncCount > 0) mits.push(`<strong>Uncertain Links (${uncCount}):</strong> Run dependency discovery/tracing in staging to confirm inferred/unknown contracts.`);
+    if (res.cyclesFound.length > 0) mits.push(`<strong>Cycle Detected:</strong> Break circular dependency (${res.cyclesFound[0]}) using async queues or versioned contracts.`);
+    if (mits.length === 0) mits.push(`<strong>Low Exposure:</strong> Standard CI/CD verification is sufficient.`);
+    mitBox.innerHTML = mits.map(m => `<div class="mitigation-item">${m}</div>`).join('');
+
+    renderGraph(res);
+  }
+
+  function renderGraph(res) {
+    const elements = [{ data: { id: res.rootId, label: `${res.rootId}\n(ROOT)`, risk: 'Root' } }];
+    const addedNodes = new Set([res.rootId]);
+    const addedEdges = new Set();
+
+    res.affected.forEach(a => {
+      if (!addedNodes.has(a.component_id)) {
+        addedNodes.add(a.component_id);
+        elements.push({ data: { id: a.component_id, label: `${a.component_id}\n${a.risk}`, risk: a.risk } });
+      }
+      for (let i = 0; i < a.path.length - 1; i++) {
+        const u = a.path[i], v = a.path[i + 1], ek = `${u}->${v}`;
+        if (!addedEdges.has(ek)) {
+          addedEdges.add(ek);
+          elements.push({ data: { id: ek, source: u, target: v } });
+        }
+      }
+    });
+
+    if (cyInstance) cyInstance.destroy();
+    cyInstance = cytoscape({
+      container: document.getElementById('cy'),
+      elements,
+      style: [
+        { selector: 'node', style: { 'label': 'data(label)', 'text-wrap': 'wrap', 'text-valign': 'center', 'color': '#fff', 'font-size': '10px', 'font-weight': 'bold', 'width': '58px', 'height': '58px', 'background-color': '#38bdf8' } },
+        { selector: 'node[risk = "Root"]', style: { 'background-color': '#a855f7', 'width': '68px', 'height': '68px' } },
+        { selector: 'node[risk = "High"]', style: { 'background-color': '#ef4444' } },
+        { selector: 'node[risk = "Degraded"]', style: { 'background-color': '#f59e0b', 'color': '#111' } },
+        { selector: 'node[risk = "Uncertain"]', style: { 'background-color': '#0284c7' } },
+        { selector: 'edge', style: { 'width': 2, 'line-color': '#64748b', 'target-arrow-color': '#94a3b8', 'target-arrow-shape': 'triangle', 'curve-style': 'bezier' } }
+      ],
+      layout: { name: 'breadthfirst', directed: true, roots: '#' + res.rootId, padding: 25, spacingFactor: 1.15 }
+    });
+  }
+
+  function runJuryBatch(list) {
+    juryBatchResults = [];
+    const tbody = document.getElementById('juryTableBody');
+    tbody.innerHTML = '';
+
+    list.forEach(c => {
+      const cid = c.change_id || 'CUSTOM', root = c.component_id, ctype = c.change_type;
+      const res = simulateChange(root, ctype, true);
+      const h = res.affected.filter(a => a.risk === 'High').length;
+      const d = res.affected.filter(a => a.risk === 'Degraded').length;
+      const u = res.affected.filter(a => a.risk === 'Uncertain').length;
+      const pairs = res.affected.map(a => `${a.component_id}:${a.risk}`).join(', ');
+
+      res.affected.forEach(a => {
+        juryBatchResults.push({
+          change_id: cid, root_component: root, change_type: ctype,
+          affected_component: a.component_id, risk: a.risk, hop: a.hop, path: a.path.join(' -> ')
+        });
+      });
+
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><strong>${cid}</strong></td>
+        <td>${root}</td>
+        <td>${ctype}</td>
+        <td><strong>${res.affected.length}</strong></td>
+        <td><span style="color:var(--high)">${h}</span> / <span style="color:var(--degraded)">${d}</span> / <span style="color:var(--uncertain)">${u}</span></td>
+        <td>${res.cyclesFound.length > 0 ? `<span class="badge badge-Cycle">${res.cyclesFound.length} Stopped</span>` : '0'}</td>
+        <td style="font-family:monospace; font-size:0.75rem; max-width:360px; white-space:normal;">${pairs || 'None'}</td>
+      `;
+      tbody.appendChild(tr);
+    });
+  }
+
+  function exportJuryCSV() {
+    if (juryBatchResults.length === 0) return alert('No results to export.');
+    const headers = ['change_id', 'root_component', 'change_type', 'affected_component', 'risk', 'hop', 'path'];
+    const rows = [headers.join(',')].concat(
+      juryBatchResults.map(r => headers.map(h => `"${String(r[h]).replace(/"/g, '""')}"`).join(','))
+    );
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'PS04_Jury_Benchmark_Output.csv';
+    link.click();
+    logAudit('CSV_EXPORT', `Exported ${juryBatchResults.length} benchmark rows`);
+  }
+
+  function renderTelemetryTab() {
+    const shBody = document.getElementById('shadowTableBody');
+    shBody.innerHTML = '';
+    if (shadowEdges.length === 0) {
+      document.getElementById('shadowSummary').textContent = '✅ All telemetry pairs are documented in Dependencies (0 shadow links in current file). If Jury unseen telemetry has undocumented calls, they will appear here automatically.';
+    } else {
+      document.getElementById('shadowSummary').textContent = `⚠️ Detected ${shadowEdges.length} undocumented Shadow Dependencies!`;
+      shadowEdges.forEach(s => {
+        const st = telemetryStats[`${s.provider_id}->${s.consumer_id}`];
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${s.consumer_id}</td><td>${s.provider_id}</td><td>${st.calls}</td><td>${Math.round(st.latencySum/st.obs)}</td><td>${Math.round((st.nonOk/st.obs)*100)}%</td>`;
+        shBody.appendChild(tr);
+      });
+    }
+
+    const tBody = document.getElementById('telemetryTableBody');
+    tBody.innerHTML = '';
+    const sortedTel = Object.values(telemetryStats).sort((a, b) => (b.nonOk / b.obs) - (a.nonOk / a.obs)).slice(0, 25);
+    sortedTel.forEach(st => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `
+        <td><strong>${st.provider_id} → ${st.consumer_id}</strong></td>
+        <td>${st.calls}</td>
+        <td>${st.obs}</td>
+        <td>${Math.round(st.latencySum / st.obs)} ms</td>
+        <td style="color:${(st.nonOk/st.obs) > 0.3 ? 'var(--high)' : 'var(--ok)'}; font-weight:600;">${Math.round((st.nonOk / st.obs) * 100)}%</td>
+      `;
+      tBody.appendChild(tr);
+    });
+  }
+</script>
+</body>
+</html>
